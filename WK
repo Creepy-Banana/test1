@@ -1,0 +1,235 @@
+import streamlit as st
+import pandas as pd
+import datetime
+
+# --- 页面配置 ---
+st.set_page_config(page_title="FitTrack Pro | 肌动日记", page_icon="💪", layout="wide")
+
+# --- 状态初始化 (模拟数据库) ---
+if 'user_metrics' not in st.session_state:
+    st.session_state.user_metrics = {
+        'weight': 84.2, 'goal_weight': 80.0, 'height': 178, 'age': 25, 'tdee': 2800,
+        'waist': 74.0, 'shoulder': 120.0, 'chest': 105.0, 'arm': 38.0, 'thigh': 58.0
+    }
+if 'diet_log' not in st.session_state:
+    st.session_state.diet_log = [
+        {"name": "鸡蛋 x3", "protein": 18, "carb": 2, "fat": 15, "calories": 215},
+        {"name": "燕麦 80g", "protein": 10, "carb": 50, "fat": 6, "calories": 294},
+        {"name": "牛奶 250ml", "protein": 8, "carb": 12, "fat": 8, "calories": 152},
+    ]
+if 'workout_log' not in st.session_state:
+    st.session_state.workout_log = [
+        {"exercise": "Bench Press", "weight": 80, "reps": 8, "sets": 3},
+        {"exercise": "Incline DB Press", "weight": 30, "reps": 10, "sets": 2}
+    ]
+
+# --- 侧边栏导航 ---
+st.sidebar.title("💪 FitTrack Pro")
+st.sidebar.subheader("肌动日记 - 专属版")
+menu = st.sidebar.radio("功能导航", ["📊 首页 Dashboard", "🍳 饮食追踪与AI营养师", "🏋️ 训练记录与AI教练", "📐 身体数据与视觉评分"])
+
+# --- 全局数据计算 ---
+total_calories = sum(item['calories'] for item in st.session_state.diet_log)
+total_protein = sum(item['protein'] for item in st.session_state.diet_log)
+total_carb = sum(item['carb'] for item in st.session_state.diet_log)
+total_fat = sum(item['fat'] for item in st.session_state.diet_log)
+
+target_calories = 2300
+target_protein = 170
+calorie_deficit = total_calories - st.session_state.user_metrics['tdee']
+expected_weight_loss = abs(calorie_deficit) * 7 / 7700 # 7700kcal 约等于 1kg 脂肪
+
+# --- 1. 首页 Dashboard ---
+if menu == "📊 首页 Dashboard":
+    st.header("✨ 今日健身看板")
+    st.caption("基于你的减脂与肌肉保留目标实时更新")
+    
+    # 顶部核心指标
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        st.metric("当前体重", f"{st.session_state.user_metrics['weight']} kg", f"目标: {st.session_state.user_metrics['goal_weight']} kg")
+    with col2:
+        status_cal = "🟢 达标" if total_calories <= target_calories else "🔴 超标"
+        st.metric("今日热量", f"{total_calories} / {target_calories} kcal", status_cal)
+    with col3:
+        status_pro = "🟢 达标" if total_protein >= target_protein else "🟡 接近" if total_protein > target_protein - 15 else "🔴 未达标"
+        st.metric("蛋白质摄入", f"{total_protein} / {target_protein} g", status_pro)
+    with col4:
+        st.metric("今日热量缺口", f"{calorie_deficit} kcal", "预计本周减重: {:.2f} kg".format(expected_weight_loss))
+
+    st.markdown("---")
+    
+    # 宏量营养素进度条
+    st.subheader("📊 宏量营养素比例")
+    col_c, col_f = st.columns(2)
+    with col_c:
+        st.write(f"🍞 碳水化合物: {total_carb} g")
+        st.progress(min(total_carb / 200, 1.0))
+    with col_f:
+        st.write(f"🥑 脂肪: {total_fat} g")
+        st.progress(min(total_fat / 70, 1.0))
+
+    st.markdown("---")
+    
+    # 特色硬核指标：肌肉保留与倒三角
+    st.subheader("🔥 专属硬核指标预测")
+    col_m1, col_m2, col_m3 = st.columns(3)
+    
+    # 计算肌肉保留率逻辑 (简化算法：看蛋白质和热量缺口)
+    protein_ratio = total_protein / target_protein
+    if protein_ratio >= 0.9 and abs(calorie_deficit) <= 600:
+        retention_score = 95
+        risk = "🟢 低风险"
+    elif protein_ratio >= 0.7 or abs(calorie_deficit) <= 800:
+        retention_score = 82
+        risk = "🟡 中风险"
+    else:
+        retention_score = 60
+        risk = "🔴 高风险（建议增加蛋白质/减小缺口）"
+        
+    with col_m1:
+        st.metric("💪 肌肉保留指数", f"{retention_score}%", f"风险评分: {risk}")
+    
+    # V-Taper 计算
+    v_taper = st.session_state.user_metrics['shoulder'] / st.session_state.user_metrics['waist']
+    with col_m2:
+        st.metric("📐 V-Taper 倒三角指数", f"{v_taper:.2f}", "上月: 1.55 (+4.5%)")
+        
+    with col_m3:
+        weeks_left = (st.session_state.user_metrics['weight'] - st.session_state.user_metrics['goal_weight']) / (expected_weight_loss if expected_weight_loss > 0 else 0.1)
+        st.metric("⏳ 减脂倒计时", f"{max(0, int(weeks_left))} 周", f"预计直达 {st.session_state.user_metrics['goal_weight']}kg")
+
+# --- 2. 饮食记录与AI营养师 ---
+elif menu == "🍳 饮食追踪与AI营养师":
+    st.header("🍳 饮食记录中心")
+    
+    tab1, tab2 = st.tabs(["📝 手动输入", "📸 AI 拍照识别 (模拟)"])
+    
+    with tab1:
+        with st.form("diet_form"):
+            f_name = st.text_input("食物名称", placeholder="例如：水煮鸡胸肉")
+            col_p, col_c, col_f, col_cal = st.columns(4)
+            with col_p: p = st.number_input("蛋白质 (g)", min_value=0)
+            with col_c: c = st.number_input("碳水 (g)", min_value=0)
+            with col_f: f = st.number_input("脂肪 (g)", min_value=0)
+            with col_cal: cal = st.number_input("热量 (kcal)", min_value=0)
+            submit_diet = st.form_submit_button("添加记录")
+            
+            if submit_diet and f_name:
+                st.session_state.diet_log.append({"name": f_name, "protein": p, "carb": c, "fat": f, "calories": cal})
+                st.success(f"已添加: {f_name}")
+                st.rerun()
+
+    with tab2:
+        st.info("💡 生产环境中这里将调用摄像头/相册，并通过 Vision AI 模型识别。")
+        mock_upload = st.selectbox("选择拍摄场景（模拟）", ["请选择...", "鸡胸肉 + 白饭 + 青菜", "牛排 + 西兰花"])
+        if mock_upload == "鸡胸肉 + 白饭 + 青菜":
+            st.image("https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400", width=300) # 模拟图片
+            st.markdown("""
+            **🤖 AI 识别结果：**
+            * 鸡胸肉 200g (蛋白: 52g, 碳水: 0g, 脂肪: 4g)
+            * 白饭 180g (蛋白: 5g, 碳水: 46g, 脂肪: 1g)
+            * 青菜 100g (蛋白: 1g, 碳水: 4g, 脂肪: 0g)
+            * **总热量:** 约 620 kcal
+            """)
+            if st.button("一键导入此顿午餐"):
+                st.session_state.diet_log.append({"name": "AI午餐(鸡胸肉便当)", "protein": 58, "carb": 50, "fat": 5, "calories": 620})
+                st.success("成功导入！")
+                st.rerun()
+
+    # 显示已吃食物
+    st.subheader("📋 今日已摄入")
+    st.table(pd.DataFrame(st.session_state.diet_log))
+    
+    # AI 营养师模块
+    st.markdown("---")
+    st.subheader("🤖 AI 营养师实时点评")
+    pro_gap = target_protein - total_protein
+    if pro_gap > 0:
+        st.info(f"**AI 营养师:** 你目前摄入了 {total_protein}g 蛋白质。距离今日目标还差 **{pro_gap}g**。为了最大化保留肌肉，建议在加餐中加入 **1份乳清蛋白粉** 或 **2个鸡蛋**。")
+    else:
+        st.success("**AI 营养师:** 优秀的蛋白质摄入！已经满足今天的肌肉修复需求，继续保持。")
+
+# --- 3. 训练记录与AI教练 ---
+elif menu == "🏋️ 训练记录与AI教练":
+    st.header("🏋️ 训练记录模块")
+    
+    # 快速选择训练部位
+    split = st.multiselect("今天训练什么部位？", ["胸", "背", "腿", "肩", "手臂", "有氧"], default=["胸"])
+    
+    with st.form("workout_form"):
+        col_ex, col_w, col_r, col_s = st.columns(4)
+        with col_ex: ex = st.text_input("动作名称", value="Bench Press")
+        with col_w: w = st.number_input("重量 (kg)", value=80)
+        with col_r: r = st.number_input("次数 (Reps)", value=8)
+        with col_s: s = st.number_input("组数 (Sets)", value=3)
+        submit_wk = st.form_submit_button("记录该动作")
+        
+        if submit_wk:
+            st.session_state.workout_log.append({"exercise": ex, "weight": w, "reps": r, "sets": s})
+            st.success(f"已记录动作: {ex}")
+            st.rerun()
+            
+    # 显示今日训练
+    st.subheader("📋 今日训练清单")
+    df_wk = pd.DataFrame(st.session_state.workout_log)
+    if not df_wk.empty:
+        df_wk['动作总容量 (kg)'] = df_wk['weight'] * df_wk['reps'] * df_wk['sets']
+        st.table(df_wk)
+        total_volume = df_wk['动作总容量 (kg)'].sum()
+        st.metric("🏋️ 今日总训练容量", f"{total_volume} kg", "较上周提升: +4.2% 📈")
+    
+    # AI 教练模块
+    st.markdown("---")
+    st.subheader("🤖 AI 教练强度分析")
+    if "Bench Press" in df_wk['exercise'].values:
+        bp_data = df_wk[df_wk['exercise'] == "Bench Press"].iloc[0]
+        # 简易1RM计算公式 (Epley 公式)
+        one_rm = bp_data['weight'] * (1 + bp_data['reps']/30)
+        st.success(f"""
+        **AI 教练分析报告:**
+        * 🔍 监测到你的 **Bench Press** 动作表现稳定，推算当前 **1RM（极限重量）约 {one_rm:.1f}kg**。
+        * 🚀 力量处于上升期。为了打破平台期并刺激肌纤维，建议下次胸日尝试挑战: **{bp_data['weight']+2.5}kg × 6~8次**，建立渐进负荷！
+        """)
+
+# --- 4. 身体数据与视觉评分 ---
+elif menu == "📐 身体数据与视觉评分":
+    st.header("📐 身体维度与视觉追踪")
+    
+    with st.form("metrics_form"):
+        st.subheader("更新维度数据")
+        m_w = st.number_input("体重 (kg)", value=st.session_state.user_metrics['weight'])
+        m_waist = st.number_input("腰围 (cm)", value=st.session_state.user_metrics['waist'])
+        m_sh = st.number_input("肩围 (cm)", value=st.session_state.user_metrics['shoulder'])
+        m_chest = st.number_input("胸围 (cm)", value=st.session_state.user_metrics['chest'])
+        
+        if st.form_submit_button("保存当前维度"):
+            st.session_state.user_metrics['weight'] = m_w
+            st.session_state.user_metrics['waist'] = m_waist
+            st.session_state.user_metrics['shoulder'] = m_sh
+            st.session_state.user_metrics['chest'] = m_chest
+            st.success("数据已更新！")
+            st.rerun()
+            
+    # 视觉体态评分
+    st.markdown("---")
+    st.subheader("🕺 穿搭体态与视觉评分")
+    v_taper_current = st.session_state.user_metrics['shoulder'] / st.session_state.user_metrics['waist']
+    
+    col_v1, col_v2 = st.columns(2)
+    with col_v1:
+        st.write("### 📐 倒三角黄金比 (V-Taper Index)")
+        st.info(f"**当前指数:** {v_taper_current:.2f} （肩围 ÷ 腰围）")
+        st.markdown("""
+        * **< 1.4:** 正常体态
+        * **1.4 - 1.6:** 明显的运动倒三角线条（穿衣显瘦，脱衣有肉）
+        * **> 1.6:** 极佳的古典健美比例（行走的衣架子）
+        """)
+    with col_v2:
+        st.write("### 👔 穿搭体态综合评估")
+        if v_taper_current >= 1.6:
+            st.success("🏆 **完美衣架子级别**：腰肩比极其夸张。西装、修身 T 恤等能够完美撑起，建议多尝试剪裁利落的单品。")
+        elif v_taper_current >= 1.5:
+            st.success("✨ **优秀运动体态**：V 字核心明显，减脂继续收紧腰围后，视觉效果会进一步放大！")
+        else:
+            st.warning("💪 **处于增肌/减脂塑形期**：建议加大对后三角肌和中束的训练，同时控制饮食缩小腰围。")
